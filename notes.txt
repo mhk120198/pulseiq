@@ -1,0 +1,1 @@
+Even after installing the dependencies form requirements.txt i had to manually install duckdb pandas
