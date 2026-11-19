@@ -20,10 +20,10 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -45,7 +45,7 @@ jobs:
           python build_report.py --month "$MONTH"
 
       - name: Upload Report Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pulseiq-monthly-report
           path: pulseiq_clean_test(v1.0.0-rc1)/PulseIQ_Monthly_Report_*.xlsx # Same here change only this "pulseiq_clean_test(v1.0.0-rc1)" path based on working-directory
