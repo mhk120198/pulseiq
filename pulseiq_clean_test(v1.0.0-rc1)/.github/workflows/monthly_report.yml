@@ -1,11 +1,8 @@
 name: Monthly Executive Report Generator
 
 on:
-  # 1. Automated Timer: Runs at 00 : 30 UTC(06:00 AM IST) on the 1st day of every month
   schedule:
     - cron: '30 0 1 * *'
-
-  # 2. Manual Trigger: Allows to run it on-demand from GitHub's "Actions" tab
   workflow_dispatch:
     inputs:
       target_month:
@@ -13,29 +10,30 @@ on:
         required: false
         default: '2026-09'
 
+defaults:
+  run:
+    working-directory: pulseiq_clean_test(v1.0.0-rc1)
+
 jobs:
   build-report:
     runs-on: ubuntu-latest
 
     steps:
-      # Step 1: Download repository files onto the GitHub runner
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # Step 2: Set up Python
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.10'
           cache: 'pip'
+          cache-dependency-path: pulseiq_clean_test(v1.0.0-rc1)/requirements.txt
 
-      # Step 3: Install libraries from requirements.txt
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      # Step 4: Determine the month and run build_report.py
       - name: Generate Monthly Report Pack
         run: |
           if [ -n "${{ github.event.inputs.target_month }}" ]; then
@@ -46,10 +44,9 @@ jobs:
           echo "Building report for: $MONTH"
           python build_report.py --month "$MONTH"
 
-      # Step 5: Save the generated Excel file to download it from GitHub
       - name: Upload Report Artifact
         uses: actions/upload-artifact@v4
         with:
           name: pulseiq-monthly-report
-          path: PulseIQ_Monthly_Report_*.xlsx
+          path: pulseiq_clean_test(v1.0.0-rc1)/PulseIQ_Monthly_Report_*.xlsx
           retention-days: 90
