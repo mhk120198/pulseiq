@@ -34,8 +34,25 @@ def get_db_connection():
 
 con = get_db_connection()
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
+CACHE_TTL_SECONDS = 3600  # 1 hour
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
+def get_last_refresh_timestamp() -> str:
+    return datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+
 # App Header
 st.title("📊 PulseIQ Workforce & Headcount Dashboard")
+
+last_refreshed = get_last_refresh_timestamp()
+st.caption(
+    f"Scheduled refresh: Every 1 hour (cache TTL) or on new GitHub pushes / app wake-ups • "
+    f"Last refreshed: {last_refreshed}"
+)
+
 st.markdown("Executive workforce analytics powered by governed semantic metric views.")
 st.markdown("---")
 
@@ -773,7 +790,7 @@ elif page == "Budget versus actual and KPI targets":
 
     # --- 1. Safe Database Connection & Data Ingestion ---
    
-    @st.cache_data
+    @st.cache_data(ttl=CACHE_TTL_SECONDS)
     def load_page_data():
         df_payroll = pd.read_excel(DATASET_PATH, sheet_name="fact_payroll")
         df_budget = pd.read_excel(DATASET_PATH, sheet_name="budget_payroll_dept_month")
@@ -910,7 +927,7 @@ elif page == "Profit & Loss & Expense Analytics":
         )
 
     # --- 2. LOAD & PREPARE DATA ---
-    @st.cache_data
+    @st.cache_data(ttl=CACHE_TTL_SECONDS)
     def load_pl_data():
         df_ledger = pd.read_excel(DATASET_PATH, sheet_name="fact_ledger")
         df_account = pd.read_excel(DATASET_PATH, sheet_name="dim_account")
@@ -1101,7 +1118,7 @@ elif page == "Invoices, Receivables & Cash Flow":
         )
 
     # --- 2. LOAD DATA ---
-    @st.cache_data
+    @st.cache_data(ttl=CACHE_TTL_SECONDS)
     def load_ar_cash_data():
         df_inv = pd.read_excel(DATASET_PATH, sheet_name="fact_invoice")
         df_pay = pd.read_excel(DATASET_PATH, sheet_name="fact_invoice_payment")
@@ -1291,7 +1308,7 @@ elif page == "Cross-Department impact view":
         )
 
     # --- 2. LOAD & PRE-AGGREGATE DATA IN PANDAS & DUCKDB ---
-    @st.cache_data
+    @st.cache_data(ttl=CACHE_TTL_SECONDS)
     def load_and_agg_cross_dept():
         df_hc = pd.read_excel(DATASET_PATH, sheet_name="fact_headcount_monthly")
         df_pay = pd.read_excel(DATASET_PATH, sheet_name="fact_payroll")
@@ -1535,7 +1552,7 @@ elif page == "AI signals dashboard":
     st.markdown("---")
 
     # --- 1. LOAD DATA ---
-    @st.cache_data
+    @st.cache_data(ttl=CACHE_TTL_SECONDS)
     def load_ai_signals_data():
         df_anomaly = pd.read_excel(DATASET_PATH, sheet_name="fact_anomaly")
         df_forecast = pd.read_excel(DATASET_PATH, sheet_name="fact_forecast")
