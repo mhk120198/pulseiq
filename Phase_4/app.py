@@ -218,7 +218,8 @@ pages_list = [
         "Profit & Loss & Expense Analytics",
         "Invoices, Receivables & Cash Flow",
         "Cross-Department impact view",
-        "AI signals dashboard"
+        "AI signals dashboard",
+        "Self-service KPI explorer",
     ]
 
 query_page = st.query_params.get("page")
@@ -2028,5 +2029,690 @@ elif page == "The executive company-health scorecard":
         st.markdown(render_kpi_card("Attendance Rate", "M13", "m13_attendance_rate", f"{pres_curr:.1f}%", "≥ 94.00%", pres_trend, pres_status, "Attendance & Leave Trends", "Reflects operational discipline and baseline workplace engagement level."), unsafe_allow_html=True)
     with row2_c4:
         st.markdown(render_kpi_card("Task Completion Rate", "M22", "m22_task_completion_rate", f"{task_curr:.1f}%", "≥ 80.00%", task_trend, task_status, "Team Productivity Dashboard", "Gauges cross-departmental execution velocity and delivery commitment success."), unsafe_allow_html=True)
+
+    st.markdown("---")
+
+elif page == "Self-service KPI explorer":
+    st.header("Self-Service KPI Explorer")
+    st.markdown(
+        "Explore governed metrics (`M01`–`M28`) with role-based access (`demo_users.csv`) "
+        "and strict minimum group-size privacy protection."
+    )
+
+    DEFAULT_MIN_GROUP = 5
+    demo_users_path = BASE_DIR / "demo_users.csv"
+
+    # --- 1. LOAD DEMO USERS (username, role, sees) ---
+    fallback_users = pd.DataFrame({
+        "username": ["admin.demo", "hr.demo", "manager.demo", "exec.demo"],
+        "role": ["ADMIN", "HR", "MANAGER", "EXECUTIVE"],
+        "sees": [
+            "Everything, including salary-level data",
+            "People and payroll aggregates; salary detail only for own department",
+            "Own team metrics only; groups smaller than the minimum group size are hidden",
+            "Company-level KPIs only, no individual or small-group data",
+        ],
+    })
+
+    if demo_users_path.exists():
+        df_users = pd.read_csv(demo_users_path)
+        for col in ("username", "role", "sees"):
+            if col not in df_users.columns:
+                df_users[col] = ""
+        df_users = df_users.dropna(subset=["username", "role"]).copy()
+        if df_users.empty:
+            df_users = fallback_users.copy()
+    else:
+        st.info("`demo_users.csv` not found in root folder; using default demo role definitions.")
+        df_users = fallback_users.copy()
+
+    df_users["username"] = df_users["username"].astype(str).str.strip()
+    df_users["role"] = df_users["role"].astype(str).str.strip().str.upper()
+    df_users["sees"] = df_users["sees"].astype(str).str.strip()
+    df_users["_label"] = df_users["username"] + " (" + df_users["role"] + ")"
+
+    col_u1, col_u2 = st.columns([1.2, 2.2])
+    with col_u1:
+        selected_user_label = st.selectbox(
+            "Select Demo User (`username` & `role`)",
+            options=df_users["_label"].tolist(),
+            key="kpi_explorer_user",
+        )
+    user_row = df_users.loc[df_users["_label"] == selected_user_label].iloc[0]
+    active_username = user_row["username"]
+    active_role = user_row["role"]
+    role_sees = user_row["sees"]
+
+    with col_u2:
+        st.info(f"**User:** `{active_username}`  |  **Role:** `{active_role}`  |  **Access (`sees`):** {role_sees}")
+
+    tables_in_db = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+
+    # Load metric_dictionary if available for metadata & minimum group sizes
+    md_map = {}
+    if "metric_dictionary" in tables_in_db:
+        try:
+            md_df = con.execute("SELECT * FROM metric_dictionary").fetchdf()
+            for _, r in md_df.iterrows():
+                mid = str(r.get("metric_id", "")).strip().upper()
+                raw_min = r.get("minimum_group_size", DEFAULT_MIN_GROUP)
+                parsed_min = DEFAULT_MIN_GROUP
+                if pd.notna(raw_min):
+                    digits = "".join(ch for ch in str(raw_min) if ch.isdigit())
+                    if digits:
+                        parsed_min = max(DEFAULT_MIN_GROUP, int(digits))
+                md_map[mid] = {
+                    "name": str(r.get("metric_name", mid)).strip(),
+                    "definition": str(r.get("business_definition", "")).strip(),
+                    "unit": str(r.get("unit", "")).strip(),
+                    "min_group": parsed_min,
+                }
+        except Exception:
+            md_map = {}
+
+    def get_meta(mid: str, default_name: str, default_unit: str, default_min: int = DEFAULT_MIN_GROUP) -> dict:
+        m = md_map.get(mid, {})
+        return {
+            "name": m.get("name") or default_name,
+            "definition": m.get("definition") or "",
+            "unit": m.get("unit") or default_unit,
+            "min_group": max(default_min, int(m.get("min_group", default_min))),
+        }
+
+    # --- 2. FULL M01-M28 CATALOG & ROLE PERMISSIONS ---
+    ALL_M28 = [
+        ("M01", "M01 · Headcount", "people", "dept_month", "headcount", 5),
+        ("M02", "M02 · Hires", "people", "dept_month", "count", 5),
+        ("M03", "M03 · Exits", "people", "dept_month", "count", 5),
+        ("M04", "M04 · Attrition rate (monthly)", "people", "dept_month", "%", 10),
+        ("M05", "M05 · Attrition rate (rolling 12 months)", "people", "dept_month", "%", 10),
+        ("M06", "M06 · Voluntary attrition rate", "people", "dept_month", "%", 10),
+        ("M07", "M07 · Gross pay", "payroll", "dept_month", "INR", 5),
+        ("M08", "M08 · Net pay", "payroll", "dept_month", "INR", 5),
+        ("M09", "M09 · Payroll cost (employer cost)", "payroll", "dept_month", "INR", 5),
+        ("M10", "M10 · Cost per head", "payroll", "dept_month", "INR", 5),
+        ("M11", "M11 · Overtime share", "payroll", "dept_month", "%", 5),
+        ("M12", "M12 · Variable pay share", "payroll", "dept_month", "%", 5),
+        ("M13", "M13 · Attendance rate", "people", "dept_month", "%", 5),
+        ("M14", "M14 · Late arrival rate", "people", "dept_month", "%", 5),
+        ("M15", "M15 · Leave without pay days", "payroll", "dept_month", "days", 5),
+        ("M16", "M16 · Revenue", "finance", "month", "INR", 1),
+        ("M17", "M17 · Net profit", "finance", "month", "INR", 1),
+        ("M18", "M18 · Operating margin", "finance", "month", "%", 1),
+        ("M19", "M19 · Payroll as % of revenue", "payroll", "month", "%", 1),
+        ("M20", "M20 · Days sales outstanding (DSO)", "finance", "month", "days", 1),
+        ("M21", "M21 · Overdue receivables", "finance", "client", "INR", 1),
+        ("M22", "M22 · Task completion rate", "operations", "team_sprint", "%", 5),
+        ("M23", "M23 · On-time delivery rate", "operations", "team_sprint", "%", 5),
+        ("M24", "M24 · Velocity", "operations", "team_sprint", "points", 5),
+        ("M25", "M25 · Average cycle time", "operations", "team_sprint", "days", 5),
+        ("M26", "M26 · Anomaly flag rate", "signals", "source_month", "%", 1),
+        ("M27", "M27 · High-risk share", "people", "dept", "%", 10),
+        ("M28", "M28 · Forecast error (MAPE)", "signals", "dept_month", "%", 5),
+    ]
+
+    role_allowed_metrics = {
+        "ADMIN": {m[0] for m in ALL_M28},
+        "HR": {f"M{i:02d}" for i in range(1, 16)} | {"M19", "M27"},
+        "MANAGER": {"M01", "M02", "M03", "M13", "M14", "M22", "M23", "M24", "M25"},
+        "EXECUTIVE": {"M01", "M04", "M05", "M06", "M13", "M16", "M17", "M18", "M19", "M20", "M21", "M26", "M27", "M28"},
+    }
+
+    allowed_ids = role_allowed_metrics.get(active_role, role_allowed_metrics["EXECUTIVE"])
+    allowed_items = []
+    for mid, default_label, cat, grain, default_unit, default_min in ALL_M28:
+        if mid in allowed_ids:
+            meta = get_meta(mid, default_label.split("·", 1)[-1].strip(), default_unit, default_min)
+            allowed_items.append({
+                "id": mid,
+                "label": f"{mid} · {meta['name']}",
+                "category": cat,
+                "grain": grain,
+                "unit": meta["unit"],
+                "definition": meta["definition"],
+                "min_group": meta["min_group"],
+            })
+
+    if not allowed_items:
+        st.warning("No metrics are permitted for the selected role.")
+        st.stop()
+
+    label_to_item = {item["label"]: item for item in allowed_items}
+    chosen_label = st.selectbox(
+        f"Choose Governed Metric ({len(allowed_items)} of 28 available for `{active_role}`)",
+        options=list(label_to_item.keys()),
+        key="kpi_explorer_m28_metric",
+    )
+    selected_item = label_to_item[chosen_label]
+    mid = selected_item["id"]
+    grain = selected_item["grain"]
+    unit = selected_item["unit"]
+    min_group = selected_item["min_group"]
+
+    if selected_item["definition"]:
+        st.caption(f"**Definition:** {selected_item['definition']}  |  **Minimum group size:** `{min_group}`")
+    else:
+        st.caption(f"**Grain:** `{grain}`  |  **Minimum group size:** `{min_group}`")
+
+    # Load active employees for post-filter privacy sizing
+    emp_df = con.execute("SELECT * FROM dim_employee").fetchdf() if "dim_employee" in tables_in_db else pd.DataFrame()
+    if not emp_df.empty and "is_current" in emp_df.columns:
+        cur = emp_df[emp_df["is_current"] == "Y"]
+        if not cur.empty:
+            emp_df = cur.copy()
+
+    dept_list = []
+    if not emp_df.empty and "department_id" in emp_df.columns:
+        dept_list = sorted(emp_df["department_id"].dropna().astype(str).unique().tolist())
+
+    scoped_depts = dept_list.copy()
+    selected_loc = "All"
+    selected_mode = "All"
+
+    if grain in ("dept_month", "dept") and dept_list:
+        f_col1, f_col2, f_col3 = st.columns(3)
+        with f_col1:
+            if active_role == "MANAGER":
+                chosen_mgr_dept = st.selectbox(
+                    "Scoped Department (`MANAGER` own-team/dept)",
+                    options=dept_list,
+                    key="kpi_explorer_mgr_dept",
+                )
+                scoped_depts = [chosen_mgr_dept]
+            elif active_role == "HR" and selected_item["category"] == "payroll":
+                chosen_hr_dept = st.selectbox(
+                    "Scoped Department (`HR` own-dept payroll)",
+                    options=dept_list,
+                    key="kpi_explorer_hr_dept",
+                )
+                scoped_depts = [chosen_hr_dept]
+            else:
+                dept_filter_choice = st.selectbox(
+                    "Department",
+                    options=["All"] + dept_list,
+                    key="kpi_explorer_all_dept",
+                )
+                if dept_filter_choice != "All":
+                    scoped_depts = [dept_filter_choice]
+
+        with f_col2:
+            if not emp_df.empty and "work_location" in emp_df.columns:
+                loc_opts = ["All"] + sorted(emp_df["work_location"].dropna().astype(str).unique().tolist())
+                selected_loc = st.selectbox("Work Location", options=loc_opts, key="kpi_explorer_loc")
+
+        with f_col3:
+            if not emp_df.empty and "work_mode" in emp_df.columns:
+                mode_opts = ["All"] + sorted(emp_df["work_mode"].dropna().astype(str).unique().tolist())
+                selected_mode = st.selectbox("Work Mode", options=mode_opts, key="kpi_explorer_mode")
+
+    def safe_df(sql: str) -> pd.DataFrame:
+        try:
+            return con.execute(sql).fetchdf()
+        except Exception as exc:
+            st.error(f"Query failed for {mid}: {exc}")
+            return pd.DataFrame()
+
+    st.markdown("---")
+
+    # --- 3. GRAIN-AWARE QUERY & POST-FILTER GROUP-SIZE PRIVACY SUPPRESSION ---
+    if grain in ("dept_month", "dept"):
+        if not scoped_depts:
+            st.info("No department records available.")
+        else:
+            # Apply ALL active filters to emp_df FIRST before computing group_size
+            filtered_emp = emp_df.copy()
+            if not filtered_emp.empty and "department_id" in filtered_emp.columns:
+                filtered_emp = filtered_emp[filtered_emp["department_id"].astype(str).isin(scoped_depts)]
+                if selected_loc != "All" and "work_location" in filtered_emp.columns:
+                    filtered_emp = filtered_emp[filtered_emp["work_location"].astype(str) == selected_loc]
+                if selected_mode != "All" and "work_mode" in filtered_emp.columns:
+                    filtered_emp = filtered_emp[filtered_emp["work_mode"].astype(str) == selected_mode]
+
+                size_df = (
+                    filtered_emp.groupby(filtered_emp["department_id"].astype(str))
+                    .size()
+                    .reset_index(name="group_size")
+                    .rename(columns={"department_id": "department_id"})
+                )
+                # Ensure selected departments with 0 matching employees are still evaluated and suppressed
+                base_depts_df = pd.DataFrame({"department_id": scoped_depts})
+                size_df = base_depts_df.merge(size_df, on="department_id", how="left").fillna({"group_size": 0})
+                size_df["group_size"] = size_df["group_size"].astype(int)
+            else:
+                size_df = pd.DataFrame({"department_id": scoped_depts, "group_size": [0] * len(scoped_depts)})
+
+            suppressed = size_df[size_df["group_size"] < min_group]
+            safe_depts_df = size_df[size_df["group_size"] >= min_group].copy()
+
+            if not suppressed.empty:
+                st.warning(
+                    f"🔒 **Privacy Suppression:** {len(suppressed)} group(s) hidden because the filtered "
+                    f"group size is smaller than the minimum threshold (`< {min_group}`)."
+                )
+
+            if safe_depts_df.empty:
+                st.info(f"No groups meet the minimum privacy threshold (`>= {min_group}`) under the active filters.")
+            else:
+                safe_dept_ids = safe_depts_df["department_id"].tolist()
+                in_depts = ", ".join([repr(d) for d in safe_dept_ids])
+
+                # Build optional employee_id subquery filter when sub-filters (work_location / work_mode) are active
+                subfilter_active = (selected_loc != "All") or (selected_mode != "All")
+                emp_sub_clauses = ["is_current = 'Y'", f"CAST(department_id AS VARCHAR) IN ({in_depts})"]
+                if selected_loc != "All":
+                    emp_sub_clauses.append(f"CAST(work_location AS VARCHAR) = {repr(selected_loc)}")
+                if selected_mode != "All":
+                    emp_sub_clauses.append(f"CAST(work_mode AS VARCHAR) = {repr(selected_mode)}")
+                emp_sub_where = " AND ".join(emp_sub_clauses)
+
+                if mid == "M01" and "m01_headcount" in tables_in_db:
+                    if subfilter_active:
+                        raw_df = safe_depts_df[["department_id", "group_size"]].rename(columns={"group_size": "metric_value"})
+                    else:
+                        raw_df = safe_df(f"""
+                            SELECT CAST(department_id AS VARCHAR) AS department_id,
+                                   SUM(headcount) AS metric_value
+                            FROM m01_headcount
+                            WHERE month_start_date = (SELECT MAX(month_start_date) FROM m01_headcount)
+                              AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                            GROUP BY 1
+                        """)
+                elif mid == "M02" and "m02_hires" in tables_in_db:
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               SUM(hires) AS metric_value
+                        FROM m02_hires
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                        GROUP BY 1
+                    """)
+                elif mid == "M03" and "m03_exits" in tables_in_db:
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               SUM(exits) AS metric_value
+                        FROM m03_exits
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                        GROUP BY 1
+                    """)
+                elif mid == "M04" and "m04_attrition_rate_monthly" in tables_in_db:
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(AVG(attrition_rate_monthly), 2) AS metric_value
+                        FROM m04_attrition_rate_monthly
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                        GROUP BY 1
+                    """)
+                elif mid == "M05" and "m05_attrition_rate_rolling12" in tables_in_db:
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(AVG(attrition_rate_rolling12), 2) AS metric_value
+                        FROM m05_attrition_rate_rolling12
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                        GROUP BY 1
+                    """)
+                elif mid == "M06" and "m06_voluntary_attrition_rate" in tables_in_db:
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(AVG(voluntary_attrition_rate), 2) AS metric_value
+                        FROM m06_voluntary_attrition_rate
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                        GROUP BY 1
+                    """)
+                elif mid == "M07" and "fact_payroll" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(SUM(gross_pay), 2) AS metric_value
+                        FROM fact_payroll
+                        WHERE employee_key != -1
+                          AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M08" and "fact_payroll" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(SUM(net_pay), 2) AS metric_value
+                        FROM fact_payroll
+                        WHERE employee_key != -1
+                          AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M09" and "fact_payroll" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(SUM(employer_cost), 2) AS metric_value
+                        FROM fact_payroll
+                        WHERE employee_key != -1
+                          AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M10" and "fact_payroll" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(SUM(employer_cost) / NULLIF(COUNT(DISTINCT employee_id), 0), 2) AS metric_value
+                        FROM fact_payroll
+                        WHERE employee_key != -1
+                          AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M11" and "fact_payroll" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(100.0 * SUM(overtime_pay) / NULLIF(SUM(employer_cost), 0), 2) AS metric_value
+                        FROM fact_payroll
+                        WHERE employee_key != -1
+                          AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M12" and "fact_payroll" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(100.0 * SUM(variable_pay) / NULLIF(SUM(gross_pay), 0), 2) AS metric_value
+                        FROM fact_payroll
+                        WHERE employee_key != -1
+                          AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M13" and "fact_attendance_monthly" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(100.0 * (SUM(present_days) + 0.5 * SUM(half_days_unpaid)) / NULLIF(SUM(scheduled_days), 0), 2) AS metric_value
+                        FROM fact_attendance_monthly
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M14" and "fact_attendance_monthly" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(100.0 * SUM(late_arrivals) / NULLIF(SUM(present_days), 0), 2) AS metric_value
+                        FROM fact_attendance_monthly
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M15" and "fact_payroll" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               SUM(lop_days) AS metric_value
+                        FROM fact_payroll
+                        WHERE employee_key != -1
+                          AND CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M27" and "fact_attrition_risk" in tables_in_db:
+                    emp_filter_sql = f"AND employee_id IN (SELECT employee_id FROM dim_employee WHERE {emp_sub_where})" if subfilter_active else ""
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(100.0 * SUM(CASE WHEN risk_band = 'High' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 2) AS metric_value
+                        FROM fact_attrition_risk
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                          {emp_filter_sql}
+                        GROUP BY 1
+                        HAVING COUNT(DISTINCT employee_id) >= {min_group}
+                    """)
+                elif mid == "M28" and "m28_forecast_error_mape" in tables_in_db:
+                    raw_df = safe_df(f"""
+                        SELECT CAST(department_id AS VARCHAR) AS department_id,
+                               ROUND(AVG(mape_error), 2) AS metric_value
+                        FROM m28_forecast_error_mape
+                        WHERE CAST(department_id AS VARCHAR) IN ({in_depts})
+                        GROUP BY 1
+                    """)
+                else:
+                    raw_df = pd.DataFrame(columns=["department_id", "metric_value"])
+
+                display_df = safe_depts_df.merge(raw_df, on="department_id", how="inner").dropna(subset=["metric_value"])
+                if display_df.empty:
+                    st.info(f"No groups meet the privacy threshold (`>= {min_group}`) with metric data.")
+                else:
+                    fig = px.bar(
+                        display_df,
+                        x="department_id",
+                        y="metric_value",
+                        labels={"department_id": "Department", "metric_value": f"{selected_item['label']} ({unit})"},
+                        color_discrete_sequence=[ACCENT_COLOR],
+                    )
+                    fig.update_layout(height=320, margin=dict(t=20, b=20, l=20, r=20))
+                    st.plotly_chart(fig, width="stretch")
+                    st.dataframe(display_df[["department_id", "group_size", "metric_value"]], width="stretch", hide_index=True)
+
+    elif grain == "month":
+        if mid == "M16" and "fact_ledger" in tables_in_db:
+            m_df = safe_df("""
+                SELECT SUBSTR(CAST(date_key AS VARCHAR), 1, 6) AS month_key,
+                       ROUND(-SUM(signed_amount_debit_positive), 2) AS metric_value
+                FROM fact_ledger
+                WHERE CAST(account_code AS INTEGER) BETWEEN 4001 AND 4004
+                GROUP BY 1
+                ORDER BY 1
+            """)
+        elif mid == "M17" and "fact_ledger" in tables_in_db:
+            m_df = safe_df("""
+                SELECT SUBSTR(CAST(date_key AS VARCHAR), 1, 6) AS month_key,
+                       ROUND(-SUM(signed_amount_debit_positive), 2) AS metric_value
+                FROM fact_ledger
+                WHERE CAST(account_code AS VARCHAR) LIKE '4%'
+                   OR CAST(account_code AS VARCHAR) LIKE '5%'
+                GROUP BY 1
+                ORDER BY 1
+            """)
+        elif mid == "M18" and "fact_ledger" in tables_in_db:
+            m_df = safe_df("""
+                WITH rev AS (
+                    SELECT SUBSTR(CAST(date_key AS VARCHAR), 1, 6) AS month_key,
+                           -SUM(signed_amount_debit_positive) AS revenue
+                    FROM fact_ledger
+                    WHERE CAST(account_code AS INTEGER) BETWEEN 4001 AND 4004
+                    GROUP BY 1
+                ),
+                prof AS (
+                    SELECT SUBSTR(CAST(date_key AS VARCHAR), 1, 6) AS month_key,
+                           -SUM(signed_amount_debit_positive) AS net_profit
+                    FROM fact_ledger
+                    WHERE CAST(account_code AS VARCHAR) LIKE '4%'
+                       OR CAST(account_code AS VARCHAR) LIKE '5%'
+                    GROUP BY 1
+                )
+                SELECT r.month_key,
+                       ROUND(100.0 * p.net_profit / NULLIF(r.revenue, 0), 2) AS metric_value
+                FROM rev r
+                JOIN prof p ON r.month_key = p.month_key
+                ORDER BY 1
+            """)
+        elif mid == "M19" and "fact_ledger" in tables_in_db and "fact_payroll" in tables_in_db:
+            m_df = safe_df("""
+                WITH rev AS (
+                    SELECT SUBSTR(CAST(date_key AS VARCHAR), 1, 6) AS month_key,
+                           -SUM(signed_amount_debit_positive) AS revenue
+                    FROM fact_ledger
+                    WHERE CAST(account_code AS INTEGER) BETWEEN 4001 AND 4004
+                    GROUP BY 1
+                ),
+                pay AS (
+                    SELECT SUBSTR(CAST(date_key AS VARCHAR), 1, 6) AS month_key,
+                           SUM(employer_cost) AS payroll_cost
+                    FROM fact_payroll
+                    WHERE employee_key != -1
+                    GROUP BY 1
+                )
+                SELECT p.month_key,
+                       ROUND(100.0 * p.payroll_cost / NULLIF(r.revenue, 0), 2) AS metric_value
+                FROM pay p
+                JOIN rev r ON p.month_key = r.month_key
+                ORDER BY 1
+            """)
+        elif mid == "M20" and "fact_invoice" in tables_in_db and "fact_ledger" in tables_in_db:
+            m_df = safe_df("""
+                WITH inv_m AS (
+                    SELECT SUBSTR(CAST(invoice_date_key AS VARCHAR), 1, 6) AS month_key,
+                           SUM(balance_due) AS closing_receivables
+                    FROM fact_invoice
+                    WHERE status NOT IN ('DRAFT', 'CANCELLED')
+                    GROUP BY 1
+                ),
+                rev90 AS (
+                    SELECT SUBSTR(CAST(date_key AS VARCHAR), 1, 6) AS month_key,
+                           -SUM(CASE WHEN CAST(account_code AS INTEGER) BETWEEN 4001 AND 4004
+                                     OR CAST(account_code AS VARCHAR) = '2200'
+                                THEN signed_amount_debit_positive ELSE 0 END) AS rev_gst
+                    FROM fact_ledger
+                    GROUP BY 1
+                )
+                SELECT i.month_key,
+                       ROUND(90.0 * i.closing_receivables / NULLIF(
+                           SUM(r.rev_gst) OVER (ORDER BY i.month_key ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 0
+                       ), 1) AS metric_value
+                FROM inv_m i
+                LEFT JOIN rev90 r ON i.month_key = r.month_key
+                ORDER BY 1
+            """)
+        else:
+            m_df = pd.DataFrame(columns=["month_key", "metric_value"])
+
+        if m_df.empty:
+            st.info("No monthly records available for this metric.")
+        else:
+            fig = px.line(
+                m_df,
+                x="month_key",
+                y="metric_value",
+                markers=True,
+                labels={"month_key": "Month (YYYYMM)", "metric_value": f"{selected_item['label']} ({unit})"},
+                color_discrete_sequence=[ACCENT_COLOR],
+            )
+            fig.update_layout(height=320, margin=dict(t=20, b=20, l=20, r=20))
+            st.plotly_chart(fig, width="stretch")
+            st.dataframe(m_df, width="stretch", hide_index=True)
+
+    elif grain == "client":
+        if "fact_invoice" in tables_in_db:
+            c_df = safe_df("""
+                SELECT CAST(client_id AS VARCHAR) AS client_id,
+                       COUNT(*) AS invoice_count,
+                       ROUND(SUM(balance_due), 2) AS metric_value
+                FROM fact_invoice
+                WHERE status NOT IN ('DRAFT', 'CANCELLED', 'PAID')
+                  AND balance_due > 0
+                  AND CAST(days_past_due_at_cutoff AS DOUBLE) > 0
+                GROUP BY 1
+                ORDER BY metric_value DESC
+            """)
+        else:
+            c_df = pd.DataFrame(columns=["client_id", "invoice_count", "metric_value"])
+
+        if c_df.empty:
+            st.info("No overdue client receivables found.")
+        else:
+            fig = px.bar(
+                c_df.head(15),
+                x="client_id",
+                y="metric_value",
+                labels={"client_id": "Client", "metric_value": f"{selected_item['label']} ({unit})"},
+                color_discrete_sequence=[ACCENT_COLOR],
+            )
+            fig.update_layout(height=320, margin=dict(t=20, b=20, l=20, r=20))
+            st.plotly_chart(fig, width="stretch")
+            st.dataframe(c_df, width="stretch", hide_index=True)
+
+    elif grain == "team_sprint":
+        if mid == "M25" and "fact_task" in tables_in_db:
+            t_df = safe_df(f"""
+                SELECT CAST(team_id AS VARCHAR) AS team_id,
+                       CAST(sprint_id AS VARCHAR) AS sprint_id,
+                       ROUND(AVG(CAST(DATE_DIFF('day', CAST(started_date AS DATE), CAST(completed_date AS DATE)) AS DOUBLE)), 1) AS metric_value
+                FROM fact_task
+                WHERE status = 'Done'
+                  AND started_date IS NOT NULL
+                  AND completed_date IS NOT NULL
+                  AND CAST(completed_date AS DATE) >= CAST(started_date AS DATE)
+                GROUP BY 1, 2
+                HAVING COUNT(*) >= {min_group}
+                ORDER BY sprint_id, team_id
+            """)
+        else:
+            view_lookup = {
+                "M22": ("m22_task_completion_rate", "completion_rate"),
+                "M23": ("m23_on_time_delivery_rate", "on_time_rate"),
+                "M24": ("m24_velocity", "velocity"),
+            }
+            v_name, v_col = view_lookup[mid]
+            if v_name in tables_in_db:
+                t_df = safe_df(f"""
+                    SELECT CAST(team_id AS VARCHAR) AS team_id,
+                           CAST(sprint_id AS VARCHAR) AS sprint_id,
+                           {v_col} AS metric_value
+                    FROM {v_name}
+                    ORDER BY sprint_id, team_id
+                """)
+            else:
+                t_df = pd.DataFrame(columns=["team_id", "sprint_id", "metric_value"])
+
+        if t_df.empty:
+            st.info(f"No team/sprint rows meet the minimum group size (`>= {min_group} tasks`).")
+        else:
+            fig = px.bar(
+                t_df,
+                x="sprint_id",
+                y="metric_value",
+                color="team_id",
+                barmode="group",
+                labels={"sprint_id": "Sprint", "metric_value": f"{selected_item['label']} ({unit})", "team_id": "Team"},
+            )
+            fig.update_layout(height=340, margin=dict(t=20, b=20, l=20, r=20))
+            st.plotly_chart(fig, width="stretch")
+            st.dataframe(t_df, width="stretch", hide_index=True)
+
+    elif grain == "source_month":
+        if "fact_anomaly" in tables_in_db:
+            a_df = safe_df("""
+                SELECT CAST(source_dataset AS VARCHAR) AS source_dataset,
+                       SUBSTR(CAST(period_key AS VARCHAR), 1, 6) AS month_key,
+                       COUNT(*) AS total_records,
+                       ROUND(100.0 * SUM(CASE WHEN flagged = 'Y' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 2) AS metric_value
+                FROM fact_anomaly
+                GROUP BY 1, 2
+                ORDER BY 2, 1
+            """)
+        else:
+            a_df = pd.DataFrame(columns=["source_dataset", "month_key", "total_records", "metric_value"])
+
+        if a_df.empty:
+            st.info("No anomaly records available.")
+        else:
+            fig = px.line(
+                a_df,
+                x="month_key",
+                y="metric_value",
+                color="source_dataset",
+                markers=True,
+                labels={"month_key": "Month (YYYYMM)", "metric_value": f"{selected_item['label']} ({unit})", "source_dataset": "Source"},
+            )
+            fig.update_layout(height=340, margin=dict(t=20, b=20, l=20, r=20))
+            st.plotly_chart(fig, width="stretch")
+            st.dataframe(a_df, width="stretch", hide_index=True)
 
     st.markdown("---")
