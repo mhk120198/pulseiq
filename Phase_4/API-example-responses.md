@@ -375,3 +375,10 @@ vary: Origin
 * **Warehouse file:** `pulseiq.duckdb`
 * **Freshness note:** Timestamps reflect the warehouse snapshot modification/refresh time; individual metric values reflect the latest load period in their respective view or table.
 * **Full visual lineage diagrams:** See [Lineage.md](./Lineage.md).
+
+## Live Deployment (Render)
+
+* **API Service URL:** [Link](https://metrics-api-and-data-lineage-gm00093.onrender.com)
+* **Interactive Docs (Swagger UI):** [Link](https://metrics-api-and-data-lineage-gm00093.onrender.com/docs)
+* **Repository & Architecture:** Deployed from the same GitHub repository (`Phase_4`) with a separate Render Web Service (`uvicorn api:app --host 0.0.0.0 --port $PORT`), while the Streamlit dashboard (`app.py`) runs on Streamlit cloud service [PulseIQ Streamlit App](https://pulseiq-growmar-data-analyst-gm00093.streamlit.app/).
+* **Free-Tier Note:** On Render's free instance tier, requests after idle periods may experience a cold start delay while the service wakes up.

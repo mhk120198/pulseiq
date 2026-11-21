@@ -73,10 +73,15 @@ streamlit run app.py
 ```
 The dashboard will open automatically in your default browser at `http://localhost:8501`.
 
-* **Live Dashboard:** [PulseIQ Streamlit App](https://pulseiq-growmar-data-analyst-gm00093.streamlit.app/)
+### Step 3: Live Links for all services (app.py & api.py)
 
+* **Live Dashboard(Deployed on Streamlit Community Cloud):** [PulseIQ Streamlit App](https://pulseiq-growmar-data-analyst-gm00093.streamlit.app/)
 
-### Step 3: Generate a Monthly Report Pack (One Command)
+* **API Service URL:** [API Service URL Link](https://metrics-api-and-data-lineage-gm00093.onrender.com)
+
+* **Interactive Docs (Swagger UI):** [Swagger UI for docs to check API response](https://metrics-api-and-data-lineage-gm00093.onrender.com/docs)
+
+### Step 4: Generate a Monthly Report Pack (One Command)
 Generate an executive Excel report pack (`PulseIQ_Monthly_Report_YYYY-MM.xlsx`) stamped with the reporting period, official data cut-off date, and generation timestamp:
 ```bash
 python build_report.py --month 2026-09
