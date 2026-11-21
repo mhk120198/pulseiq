@@ -9,6 +9,9 @@ import os
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from datetime import datetime, timezone
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "pulseiq.duckdb"
@@ -33,9 +36,6 @@ def get_db_connection():
     return duckdb.connect(str(DB_PATH), read_only=True)
 
 con = get_db_connection()
-
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
 CACHE_TTL_SECONDS = 3600  # 1 hour
@@ -2034,6 +2034,23 @@ elif page == "The executive company-health scorecard":
 
 elif page == "Self-service KPI explorer":
     st.header("Self-Service KPI Explorer")
+    
+    IST = ZoneInfo("Asia/Kolkata")
+    _db_file = BASE_DIR / "pulseiq.duckdb"
+
+    if _db_file.exists():
+        _dt_utc = datetime.fromtimestamp(_db_file.stat().st_mtime, tz=timezone.utc)
+        _dt_ist = _dt_utc.astimezone(IST)
+        _freshness_text = (
+            f"Warehouse snapshot (`pulseiq.duckdb`) last updated "
+            f"`{_dt_ist.strftime('%Y-%m-%d %H:%M:%S IST')}` "
+            f"(`{_dt_utc.strftime('%H:%M:%S UTC')}`). "
+            "Metrics reflect the latest loaded period in each governed view or table."
+     )
+    else:
+        _freshness_text = "Warehouse snapshot (`pulseiq.duckdb`) freshness unavailable."
+
+    st.caption(f"**Data Freshness:** {_freshness_text}")
     st.markdown(
         "Explore governed metrics (`M01`–`M28`) with role-based access (`demo_users.csv`) "
         "and strict minimum group-size privacy protection."

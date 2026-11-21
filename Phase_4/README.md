@@ -5,7 +5,7 @@ PulseIQ is an executive workforce, payroll, and financial analytics platform bac
 ---
 
 ## Project Structure
-
+```text
 Phase 4
 ├── .github/workflows/
 │   └── monthly_report.yml     # Automated monthly report generation (GitHub Actions)
@@ -16,14 +16,15 @@ Phase 4
 ├── build_report.py            # CLI generator for monthly executive Excel report packs
 ├── app.py                     # Multi-page Streamlit executive analytics dashboard
 ├── requirements.txt           # Pinned Python package versions
+├── 
 └── README.md                  # Setup, execution, and release documentation
-
+```
 ---
 
 ## Setup Instructions (Clean Machine)
 
 ### 1. Prerequisites
-* **Python 3.10+** installed on your system
+* **Python 3.14** installed on your system
 * **Git** (if cloning from a repository)
 
 ### 2. Clone or Open the Project Folder
@@ -60,7 +61,7 @@ pip install -r requirements.txt
 Run the ETL(extract, trasnfor, load) pipeline and warehouse to ingest `PulseIQ_Dataset.xlsx`, enforce primary keys, execute data quality checks, and materialize all 28 governed semantic metric views into `pulseiq.duckdb`:
 
 ```bash
-python load_to_duckbb.py
+python load_to_duckdb.py
 python etl.py
 python warehouse.py
 ```
@@ -71,6 +72,9 @@ Start the Streamlit web application:
 streamlit run app.py
 ```
 The dashboard will open automatically in your default browser at `http://localhost:8501`.
+
+* **Live Dashboard:** [PulseIQ Streamlit App](https://pulseiq-growmar-data-analyst-gm00093.streamlit.app/)
+
 
 ### Step 3: Generate a Monthly Report Pack (One Command)
 Generate an executive Excel report pack (`PulseIQ_Monthly_Report_YYYY-MM.xlsx`) stamped with the reporting period, official data cut-off date, and generation timestamp:
