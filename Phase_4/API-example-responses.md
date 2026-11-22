@@ -378,6 +378,10 @@ vary: Origin
 
 ## Live Deployment (Render)
 
+* **Use this to wake the API live server up:**
+```Powershell
+curl.exe -s https://metrics-api-and-data-lineage-gm00093.onrender.com/health | python -m json.tool
+```
 * **API Service URL:** [Link](https://metrics-api-and-data-lineage-gm00093.onrender.com)
 * **Interactive Docs (Swagger UI):** [Link](https://metrics-api-and-data-lineage-gm00093.onrender.com/docs)
 * **Repository & Architecture:** Deployed from the same GitHub repository (`Phase_4`) with a separate Render Web Service (`uvicorn api:app --host 0.0.0.0 --port $PORT`), while the Streamlit dashboard (`app.py`) runs on Streamlit cloud service [PulseIQ Streamlit App](https://pulseiq-growmar-data-analyst-gm00093.streamlit.app/).

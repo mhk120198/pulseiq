@@ -77,6 +77,10 @@ The dashboard will open automatically in your default browser at `http://localho
 
 * **Live Dashboard(Deployed on Streamlit Community Cloud):** [PulseIQ Streamlit App](https://pulseiq-growmar-data-analyst-gm00093.streamlit.app/)
 
+* **Use this to wake the API live server up:**
+```Powershell
+curl.exe -s https://metrics-api-and-data-lineage-gm00093.onrender.com/health | python -m json.tool
+```
 * **API Service URL:** [API Service URL Link](https://metrics-api-and-data-lineage-gm00093.onrender.com)
 
 * **Interactive Docs (Swagger UI):** [Swagger UI for docs to check API response](https://metrics-api-and-data-lineage-gm00093.onrender.com/docs)
